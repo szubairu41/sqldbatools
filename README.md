@@ -1,11 +1,1 @@
-USE ZEN_ZENITH;
-SELECT name FROM sys.columns
-WHERE object_id = OBJECT_ID(N'dbo.Commitment')
-  AND (name LIKE N'%Brief%' OR name LIKE N'%Sub%');
-
-USE ZEN_ZENITH;
-SELECT TOP (20) [<BRIEF_COL>], [<SUB_COL>], COUNT(*) AS rows_sharing
-FROM dbo.Commitment
-GROUP BY [<BRIEF_COL>], [<SUB_COL>]
-HAVING COUNT(*) > 1
-ORDER BY rows_sharing DESC;
+Non-blocking question from the DB side: the ORDER BY (BriefGroup, SubNumber) isn't unique. In DEV, 3 pairs share 2 rows each (e.g. 232175RB / 14 and / 15). With OFFSET/FETCH, tied rows can shift between pages, so a row could show twice or be skipped. Would adding ID (and InArchive) at the end of the ORDER BY make sense? Happy to defer to you.
