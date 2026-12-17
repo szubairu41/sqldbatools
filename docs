@@ -1,1139 +1,133 @@
-/* =====================================================================
-   PROJECT ZENITH DBA RUNBOOK (SSMS edition)
-   Started Wed Dec 16, 2026. SQL Server 2022 (PRD and DEV 16.0.4315.2,
-   TST 16.0.4335.5). SSMS 21.
-
-   HOW TO USE
-   1. Work top to bottom. Lines starting with -- are steps and notes.
-   2. To run a block: highlight from its [RUN x.x] line down through its
-      "-- end x.x" line, press F5. Run nothing else.
-   3. Before F5, click the server named in the block header in Object
-      Explorer and open the query window from it (Ctrl+N). The block's USE
-      line picks the database. "PZ group" / "CCB group" = right-click the
-      group in Registered Servers > New Query (setup in 0.2).
-   4. READ-ONLY = only looks. CHANGES = changes something; its rollback
-      block sits right under it.
-   5. <ANGLE_BRACKETS> = a value you fill in. Ctrl+H > Find: the
-      placeholder > Replace: your value > Replace All.
-   6. NOT SQL blocks (PowerShell, messages to coworkers) are comments and
-      never run. Copy only the lines between "NOT SQL" and "END NOT SQL".
-   7. Worked: Messages tab ends with "Completion time", no red text.
-      Failed: photo of the first red "Msg" line and the line under it.
-   8. Send back = exactly what to photograph. Drag the splitter up so the
-      whole grid shows with column headers. Long grid: 2 photos or a slow
-      scroll video.
-   9. Schema Compare (VS Code): only Compare, Save .scmp, Generate Script.
-      NEVER Apply. Prod changes go only through Chi via SMAX.
-
-   SAFETY GUARD: F5 with nothing highlighted runs NOTHING. The first batch
-   turns execution off (SET NOEXEC ON) and the last batch turns it back on.
-   If that happens you'll see one red STOP message, and maybe other red
-   compile errors from that run: ignore them, nothing executed.
-   If a highlighted block ever says "Commands completed successfully" but
-   shows no grid when it should, highlight only the words after the dashes
-   on the next line and press F5, then run your block again:
-   -- SET NOEXEC OFF;
-   ===================================================================== */
-RAISERROR(N'STOP: you ran the whole file, so nothing executed. Highlight one [RUN] block and press F5.', 16, 1) WITH NOWAIT;
-SET NOEXEC ON;
-GO
-
-/* =====================================================================
-   0.1 FILL-INS (real values; this file stays local, never commit it)
-   PZ DEV   rsnv43-dwnsqdb5 / ZEN_ZENITH
-   PZ TST   rsnv43-twnsqdb5 / ZEN_ZENITH
-   PZ PRD   rsnv43-pwnsqdb5 / ZEN_ZENITH_PRD
-   CCB DEV / TST / PRD   rsnv43-dwnsqdb6 / rsnv43-twnsqdb6 / rsnv43-pwnsqdb6, database CCBDB
-   Pagination PR 12965. DPA baseline hash 5876175176, plan 6155201187.
-   Baseline project G:\Zubairu\PZ\PZ_Baseline\PZ_Baseline
-   App repo clone   Documents\Repos\Project Zenith Official
-   ===================================================================== */
-
-/* =====================================================================
-   0.2 ONE-TIME SETUP: server groups (one click runs a block on DEV, TST, PRD)
-   STATUS Dec 16: DONE. PZ group 3/3. CCB group 3/3 (CCB PRD added too).
-   Group queries return every database on the instance (~355 rows), so
-   filter by database name when you only want ours.
-   ===================================================================== */
--- 1. View > Registered Servers (Ctrl+Alt+G).
--- 2. Expand Database Engine. Right-click Local Server Groups > New Server Group > Name: PZ > OK.
--- 3. Right-click PZ > New Server Registration.
---    General tab: Server name rsnv43-dwnsqdb5, Windows Authentication, Registered server name: PZ DEV.
---    Connection Properties tab: Connect to database: type ZEN_ZENITH.
---    Test > "Connection test succeeded." > OK > Save.
--- 4. Same for PZ TST (rsnv43-twnsqdb5, ZEN_ZENITH) and PZ PRD (rsnv43-pwnsqdb5, ZEN_ZENITH_PRD).
--- 5. Group CCB: CCB DEV (rsnv43-dwnsqdb6, CCBDB) and CCB TST (rsnv43-twnsqdb6, CCBDB).
--- 6. To run on a group: right-click PZ > New Query. Status bar turns pink, "PZ (3/3)".
---    Results come back as one grid with a Server Name column.
--- If no Registered Servers: run group blocks on each server one at a time.
--- If PRD Test fails: set Connect to database = <default>, test again, tell me.
--- If status bar says 2/3: the Messages tab names the server that failed. Photo of that line.
--- Send back: "groups done", or a photo of the error.
-
-
-/* #####################################################################
-   TODAY
-   ##################################################################### */
-
-/* =====================================================================
-   1. TALK WITH LOUIS AND IAN: DEV/TST backups, FK PBI, DPA headline
-   STATUS Dec 16: ON HOLD. Backups are not urgent and are Solomon's call.
-   1.1 results (Dec 16, 2:58 PM):
-     PZ DEV ZEN_ZENITH      SIMPLE  last full 2026-12-15 09:11  (Sept 28 gap closed)
-     PZ TST ZEN_ZENITH      SIMPLE  last full 2026-12-15 09:12
-     PZ PRD ZEN_ZENITH_PRD  SIMPLE  full Sun 2026-12-13, diff nightly
-     DEV/TST backups a minute apart look manual (one-off). Who ran them: optional
-     query 1.1b below, only if you pick this back up.
-   Still open, not urgent: mention the FK PBI (DBA Ops Backlog, For Refinement)
-   to Louis and Ian when convenient. Refinement will pick it up anyway.
-   ===================================================================== */
-
--- [RUN 1.1] READ-ONLY | Server: PZ group (or PZ DEV, then PZ TST) | DB: registered default, no USE
--- Success: one row per database. DEV ZEN_ZENITH last_full near 2026-09-28 (the known gap).
--- If last_full is NULL everywhere: you can't read msdb there. Tell me which server.
--- Send back: photo of the grid with server_name and last_full in frame.
-SELECT
-    @@SERVERNAME                                                       AS server_name,
-    d.name                                                             AS database_name,
-    d.recovery_model_desc,
-    MAX(CASE WHEN b.type = 'D' THEN b.backup_finish_date END)          AS last_full,
-    MAX(CASE WHEN b.type = 'I' THEN b.backup_finish_date END)          AS last_diff,
-    MAX(CASE WHEN b.type = 'L' THEN b.backup_finish_date END)          AS last_log,
-    DATEDIFF(DAY, MAX(CASE WHEN b.type = 'D' THEN b.backup_finish_date END), GETDATE()) AS days_since_full
-FROM sys.databases AS d
-LEFT JOIN msdb.dbo.backupset AS b
-       ON b.database_name = d.name
-WHERE d.database_id > 4
-GROUP BY d.name, d.recovery_model_desc
-ORDER BY d.name;
-GO
--- end 1.1
-
--- [RUN 1.1b] READ-ONLY | Server: PZ group | DB: registered default, no USE | OPTIONAL (on hold)
--- Who took the Dec 15 DEV/TST backups, copy-only or not, and where the files went.
--- Send back: photo of DEV and TST rows with user_name, is_copy_only, physical_device_name.
-SELECT TOP (10)
-    @@SERVERNAME                                     AS server_name,
-    b.database_name,
-    b.type,
-    b.is_copy_only,
-    b.backup_finish_date,
-    b.user_name,
-    CAST(b.backup_size / 1048576.0 AS decimal(12,1)) AS size_mb,
-    mf.physical_device_name
-FROM msdb.dbo.backupset AS b
-JOIN msdb.dbo.backupmediafamily AS mf
-     ON mf.media_set_id = b.media_set_id
-WHERE b.database_name IN (N'ZEN_ZENITH', N'ZEN_ZENITH_PRD')
-  AND b.backup_start_date >= '2026-09-01'
-ORDER BY b.backup_finish_date DESC;
-GO
--- end 1.1b
-
--- 1.2 TALKING POINTS
--- Found:
---  - DEV last full backup in msdb: <date from 1.1>. TST: <date>.
---  - Chi offered on 9/8 that SQLDBA set up DEV/TST backups through a DBR.
---  - DR page and DPA cover ZEN_ZENITH_PRD only. DEV/TST: no monitoring, no scheduled backups.
---  - My Agent access covers only jobs I own; Odette warned my own jobs could interfere.
--- Recommend:
---  - DBR to SQLDBA: nightly backups of ZEN_ZENITH on DEV and TST, 14-day retention, 24-hour RPO.
---  - Fallback only if SQLDBA says no: my own nightly COPY_ONLY job (section 6B).
--- Ask:
---  1. Do we want DEV/TST backups at all? (Ian said earlier not needed.)
---  2. DBR to SQLDBA, or my own jobs?
---  3. 14-day retention and 24-hour RPO OK?
---  4. TST refresh from PRD wanted? (Needs a security baseline deviation, not a DBR.)
---  5. FK PBI reviewer? Commitment.SourceofFundsID -> SourceOfFunds.ID (0 orphans).
---     CommitmentHistory.CommitmentID has 25 orphans (their call). Also UserReportDefinition.UserId.
---  6. Ian: fill in Capacity and Remaining Work on my items, or show me how?
--- If asked about DPA: "The Commitment screen loads the whole table every time. A typical
---  load is 15 to 20 seconds, about 50 to 60 loads a day, about 15 minutes of waiting a day.
---  I'll measure the same numbers a week after release."
-
--- 1.3 WRITE THE DECISIONS DOWN (paper or Notepad), then send me a photo or type them:
---  DEV/TST backups wanted? | DBR or own jobs? | Retention/RPO OK? | TST refresh?
---  FK PBI reviewer | Capacity/Remaining Work
-
-/* NOT SQL: 1.4 recap, paste in Teams yourself
-Thanks Louis and Ian. Recap of what we decided today:
-- DEV/TST backups: <decision>
-- Route: <DBR to SQLDBA / my own nightly COPY_ONLY job>
-- Retention and RPO: <14 days, 24 hours / other>
-- FK PBI: <reviewer> will review the candidates in the DBA Ops Backlog item
-I'll take the next steps and update the ADO items.
-END NOT SQL */
--- ADO: comment the decisions on the backup PBI (DBA Ops Backlog); tag "For Refinement" if anything is open.
-
-
-/* =====================================================================
-   2. PR 12965: CONFIRM IAN'S SOURCEOFFUNDS ROLLBACK, POST YOUR REPLY
-   STATUS Dec 15: DONE. Rollback confirmed, comments resolved. Skip to 3.
-   ===================================================================== */
--- 2.1 ADO > Repos > Pull requests > Active (or Completed) > 12965 [3.2.1.0] Pagination > Files tab.
---     Updates dropdown above the file tree: leave on "All updates".
--- 2.2 Filter box: type InitialPZ > click InitialPZTableDefinitions.sql (WPF > Documents > DbMigration).
---     Success: the CREATE TABLE ... SourceOfFunds block is NOT red (no change, or green above Ship = a move, fine).
---     Commits tab: Ian's newest commit should mention SourceOfFunds or a revert.
---     If the block is still red: don't reply. Send me a photo of that diff.
---     Send back: photo of that file's diff with the file name and the SourceOfFunds lines in frame.
--- 2.3 Overview tab > Ian's SourceOfFunds thread > Reply (no thread: comment box at the bottom). Then Resolve.
-/* NOT SQL: 2.3 PR reply
-Thanks Ian. I checked the latest update: SourceOfFunds is back in InitialPZTableDefinitions.sql, and the database script has no other changes, so the DB side looks good to me.
-END NOT SQL */
--- Vote after section 3 (now the next step): Approve with suggestions if all is fine, Wait for author if a check fails.
-
-
-/* =====================================================================
-   3. PR 12965: REVIEW THE PAGING CODE (CommitmentOleDbRepository.cs)
-   Goal: short PR comments based on 4 checks.
-   Done when: comments posted and you've voted.
-   ===================================================================== */
--- 3.1 PR Files tab > filter CommitmentOleDbRepository > open it. Browser zoom 90% (Ctrl+-).
---     Send back: photos of lines ~190 to ~260 (StringBuilder with OFFSET / FETCH NEXT near 244),
---     line numbers and full line width in frame.
-
--- [RUN 3.2a] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Indexes on Commitment and their key columns.
--- Send back: photo of the grid (widen key_columns by dragging its header edge).
-USE ZEN_ZENITH;
-GO
-SELECT
-    i.name        AS index_name,
-    i.type_desc,
-    i.is_unique,
-    i.is_primary_key,
-    STRING_AGG(CASE WHEN ic.is_included_column = 0 THEN c.name END, ', ')
-        WITHIN GROUP (ORDER BY ic.key_ordinal)            AS key_columns,
-    STRING_AGG(CASE WHEN ic.is_included_column = 1 THEN c.name END, ', ')
-                                                          AS included_columns
-FROM sys.indexes AS i
-JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
-JOIN sys.columns       AS c  ON c.object_id  = ic.object_id AND c.column_id = ic.column_id
-WHERE i.object_id = OBJECT_ID(N'dbo.Commitment')
-GROUP BY i.name, i.type_desc, i.is_unique, i.is_primary_key
-ORDER BY i.is_primary_key DESC, i.name;
-GO
--- end 3.2a
-
--- [RUN 3.2b] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- One 50-row page, timed. Change the ORDER BY to match the PR once we know it.
--- Success: 50 rows, then the total row count. Messages tab shows "logical reads" and "elapsed time".
--- Send back: photo of the Messages tab.
-USE ZEN_ZENITH;
-GO
-SET STATISTICS IO, TIME ON;
-
-DECLARE @PageNumber int = 1,
-        @PageSize   int = 50;
-
-SELECT c.*
-FROM dbo.Commitment AS c
-ORDER BY c.ID
-OFFSET (@PageNumber - 1) * @PageSize ROWS
-FETCH NEXT @PageSize ROWS ONLY;
-
-SELECT COUNT(*) AS total_rows FROM dbo.Commitment;
-
-SET STATISTICS IO, TIME OFF;
-GO
--- end 3.2b
-
--- [RUN 3.2c] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Fill-in: <SORT_COLUMN> = the column the PR sorts by (Ctrl+H; keep the square brackets).
--- Success: no rows = the sort column is unique. Rows = paging by it alone can skip or repeat rows.
--- Send back: photo of the grid (or "empty").
-USE ZEN_ZENITH;
-GO
-SELECT c.[<SORT_COLUMN>], COUNT(*) AS rows_with_this_value
-FROM dbo.Commitment AS c
-GROUP BY c.[<SORT_COLUMN>]
-HAVING COUNT(*) > 1
-ORDER BY rows_with_this_value DESC;
-GO
--- end 3.2c
-
--- 3.3 THE FOUR CHECKS (I send final comment text; you paste it on the line:
---     hover the line in Files > speech-bubble icon > paste > Comment)
---  1. Parameters (?), not values pasted into the SQL string: no injection, one reusable plan.
---  2. ORDER BY ends in a unique column (e.g. ..., ID), or rows repeat or vanish between pages.
---  3. Indexes on the filter and sort columns, or every page still scans (note, not a blocker).
---  4. A separate COUNT(*) on every page = a second scan each time. Count once, or COUNT(*) OVER().
-
-
-/* =====================================================================
-   4. DATABASE SETTINGS CHECK: DEV vs TST vs PRD
-   Goal: spot any database-level setting that differs (drift).
-   Done when: I've sent you the difference list. I change nothing.
-   Run every 4.x block on the PZ group, one at a time, so each grid fits one photo.
-   Send back: one photo per block (A to E), Server Name column and every header in frame.
-   ADO: Task under DBA Ops Backlog "Document DB setting differences DEV/TST/PRD", tag For Refinement.
-   ===================================================================== */
-
--- [RUN 4A] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- ANSI and session defaults. Success: 3 rows (one per server).
-SELECT d.name,
-       d.compatibility_level,
-       d.collation_name,
-       d.is_ansi_nulls_on,
-       d.is_ansi_padding_on,
-       d.is_ansi_warnings_on,
-       d.is_arithabort_on,
-       d.is_concat_null_yields_null_on,
-       d.is_quoted_identifier_on,
-       d.is_numeric_roundabort_on,
-       d.is_ansi_null_default_on
-FROM sys.databases AS d
-WHERE d.name = DB_NAME();
-GO
--- end 4A
-
--- [RUN 4B] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- Recovery, isolation, integrity. Success: 3 rows.
-SELECT d.name,
-       d.recovery_model_desc,
-       d.page_verify_option_desc,
-       d.is_read_committed_snapshot_on,
-       d.snapshot_isolation_state_desc,
-       d.target_recovery_time_in_seconds,
-       d.delayed_durability_desc,
-       d.log_reuse_wait_desc,
-       d.state_desc,
-       d.user_access_desc
-FROM sys.databases AS d
-WHERE d.name = DB_NAME();
-GO
--- end 4B
-
--- [RUN 4C] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- Statistics, performance, security options. Success: 3 rows.
-SELECT d.name,
-       d.is_auto_close_on,
-       d.is_auto_shrink_on,
-       d.is_auto_create_stats_on,
-       d.is_auto_update_stats_on,
-       d.is_auto_update_stats_async_on,
-       d.is_parameterization_forced,
-       d.is_query_store_on,
-       d.is_trustworthy_on,
-       d.is_db_chaining_on,
-       d.is_broker_enabled,
-       d.containment_desc
-FROM sys.databases AS d
-WHERE d.name = DB_NAME();
-GO
--- end 4C
-
--- [RUN 4D] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- Database scoped configurations not at default. Success: a few rows per server, or none.
-SELECT name, value, value_for_secondary, is_value_default
-FROM sys.database_scoped_configurations
-WHERE is_value_default = 0
-ORDER BY name;
-GO
--- end 4D
-
--- [RUN 4E] READ-ONLY | Server: PZ group | DB: any, no USE
--- Server version. Success: 3 rows.
-SELECT SERVERPROPERTY('ProductVersion')     AS product_version,
-       SERVERPROPERTY('ProductLevel')       AS product_level,
-       SERVERPROPERTY('ProductUpdateLevel') AS cu_level,
-       SERVERPROPERTY('Edition')            AS edition,
-       SERVERPROPERTY('Collation')          AS server_collation;
-GO
--- end 4E
-
--- If PRD didn't connect (2/3): send DEV and TST results. Optional ask to Chi:
-/* NOT SQL: message to Chi
-Hi Chi, when you have a minute, could you run this read-only query on ZEN_ZENITH_PRD and send me the grid? I'm comparing database settings across DEV, TST and PRD to document any drift.
-SELECT * FROM sys.databases WHERE name = DB_NAME();
-END NOT SQL */
--- What matters most: compatibility_level, is_read_committed_snapshot_on, any ANSI setting, collation.
--- Differences go to Louis and Ian as a finding.
-
-
-/* =====================================================================
-   5. DPA BASELINE -> CONFLUENCE PAGE
-   Goal: the pre-release baseline on a page, so post-release numbers have a comparison.
-   Done when: page published with the PDF attached.
-   ADO: Task under Training "Confluence: DPA baseline for Commitment screen", link the page.
-   ===================================================================== */
--- 5.1 Confluence > Project Zenith space > hover Database Info (or the Backup and DR page's parent) > + > Blank page.
---     Title: DPA Baseline: Commitment Screen Before Pagination
--- 5.2 Editor toolbar + (Insert more content) > Markup > dropdown: Markdown > paste the block below > Insert.
---     No Markup option: paste straight in, set headings with Heading 2; tell me if the table breaks.
-/* NOT SQL: Confluence page content
-## Purpose
-Record how the Project Zenith Commitment screen performs in PRD before the pagination release (PR 12965), so the same numbers can be measured after the release. Visibility only; tuning stays with SQLDBA.
-
-## Scope
-- Tool: SolarWinds DPA. Monitors PRD only (ZEN_ZENITH_PRD on rsnv43-pwnsqdb5 and CCBDB). DEV and TST are not monitored.
-- DPA keeps about one month of data (from Nov 12, 2026). No data for Dec 4 to 7.
-- Custom time range is capped at 24 hours, so numbers are pulled one day at a time.
-
-## The baseline query
-- DPA query hash 5876175176, plan 6155201187 (same plan on every day measured).
-- SELECT of about 50 columns from Commitment with no WHERE, ORDER BY or OFFSET/FETCH: every screen load returns every row.
-- About 90 to 94% of the wait is ASYNC_NETWORK_IO: SQL Server has the rows ready and waits for the app to take them. This is what pagination targets.
-- DPA notes the plan does a full table/index scan.
-
-## Baseline numbers (weekdays, approximate)
-| Day | Loads | Total wait | Avg per load | Worst hour |
-|---|---|---|---|---|
-| Mon Dec 8 | 8 | ~2 min | ~14s | ~31s (3-4 PM) |
-| Tue Dec 9 | ~43 | ~15 min | ~21s | ~28s (1-2 PM) |
-| Wed Dec 10 | ~64 | ~15 min | ~14s | ~28s (12-1 PM) |
-| Thu Dec 11 | ~60 | ~15 min | ~15s | ~30s (10 PM) |
-| Mon Dec 14 | ~52 | ~17 min | ~20s | ~75s (2-3 PM) |
-
-Dec 8 values are from DPA tooltips; Dec 9 to 14 are read from the charts. Top SQL report for Dec 14 is attached (DPA_Commitment_Baseline_2026-12-14.pdf).
-
-Headline: on a normal weekday the screen loads the full Commitment list about 50 to 60 times, a typical load takes 15 to 20 seconds, and users spend about 15 minutes a day in total waiting on it.
-
-## How to reproduce
-1. DPA home > rsnv43-pwnsqdb5 > Trends. Set a custom range of one day.
-2. Under the chart: Databases tab > ZEN_ZENITH_PRD; Programs tab > ProjectZenith (Mashup Engine = Power BI, not the app).
-3. SQL tab > click the hash > Query Detail. Intelligent Analysis tab > Executions chart: blue = runs per hour, pink = wait per run.
-
-## After the release
-To be added: the new paged query's hash and the same table for the first full week after release.
-
-## Owner
-Dev/Test DBA. Last updated: Dec 16, 2026.
-END NOT SQL */
--- 5.3 Under "Top SQL report for Dec 14 is attached": type / > Files and images > upload
---     DPA_Commitment_Baseline_2026-12-14.pdf > Publish > copy the page URL.
--- Send back: "published" + photo of the page top with the title and the numbers table.
-
-
-/* #####################################################################
-   THIS WEEK / BEFORE RELEASE
-   ##################################################################### */
-
-/* =====================================================================
-   6. BACKUPS: FOLLOW-THROUGH. Do 6A OR 6B, whichever section 1 decided.
-   STATUS Dec 16: ON HOLD with section 1. Solomon's call; skip for now.
-   ===================================================================== */
-
--- ---------- 6A. DBR TO SQLDBA (recommended) ----------
--- Done when: 1.1 shows last night's backup on DEV and TST, and the DR page has a DEV/TST section.
--- 6A.1 ADO > Boards > Backlogs > DBA Ops Backlog feature > + > Task.
---      Title: DBR: Nightly backups for ZEN_ZENITH on DEV and TST (SQLDBA)
---      Paste the description below. Tag: For Refinement. Save & Close. Note the ID.
-/* NOT SQL: ADO task description
-Request: SQLDBA sets up scheduled backups for ZEN_ZENITH on DEV (rsnv43-dwnsqdb5) and TST (rsnv43-twnsqdb5).
-- Type: nightly full (or full + diff, SQLDBA's standard)
-- Retention: 14 days
-- RPO: 24 hours
-- Restore test: one test restore after setup, then quarterly
-- Context: last DEV full backup in msdb was <date>; no Agent jobs or enterprise backup coverage for DEV/TST. Chi offered this route on 9/8/2026.
-- Decided with Louis and Ian on 12/16/2026.
-END NOT SQL */
--- 6A.2 Send Chi this yourself (email or Teams):
-/* NOT SQL: message to Chi
-Hi Chi,
-
-Following up on your 9/8 offer about DEV/TST backups. Louis, Ian and I agreed we'd like SQLDBA to set up nightly backups for ZEN_ZENITH on DEV and TST, 14-day retention, 24-hour RPO. The details are in ADO task <ID>.
-
-A few questions while I document it:
-1. Are DEV and TST covered by the enterprise backup tool today, or only PRD?
-2. What is the RPO for ZEN_ZENITH_PRD?
-3. The PRD schedule shows full on Sunday and incremental Tuesday through Saturday. Is Monday covered?
-4. Should this go to you as a DBR in ADO, or as a SMAX request?
-
-Thanks,
-Solomon
-END NOT SQL */
--- 6A.3 When Chi says it's live: next morning run [RUN 1.1]; last_full should be last night.
---      Then add a DEV/TST section to the Backup and DR page: schedule, retention, RPO, owner, restore test date.
-
--- ---------- 6B. OWN NIGHTLY COPY_ONLY JOB (fallback; only if section 1 said "own jobs" AND SQLDBA OK'd it) ----------
--- 7 rolling files per database, named by weekday; each night overwrites last week's file for that day.
--- Done when: DEV and TST each show a successful run, and the DR page has a DEV/TST section.
-
--- [RUN 6B.1] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Success: can_backup = 1 (if 0, stop and tell me). Free space needed in that folder: about 7 x last_full_mb.
--- Send back: photo of the one-row grid.
-USE ZEN_ZENITH;
-GO
-SELECT
-    HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'BACKUP DATABASE')  AS can_backup,
-    SERVERPROPERTY('InstanceDefaultBackupPath')                  AS default_backup_folder,
-    (SELECT TOP (1) CAST(b.compressed_backup_size / 1048576.0 AS decimal(12,1))
-       FROM msdb.dbo.backupset AS b
-      WHERE b.database_name = DB_NAME() AND b.type = 'D'
-      ORDER BY b.backup_finish_date DESC)                        AS last_full_mb;
-GO
--- end 6B.1
-
--- [RUN 6B.2] CHANGES (creates an Agent job) | Server: PZ DEV | DB: msdb (block switches)
--- Fill-in FIRST: <BACKUP_FOLDER> = default_backup_folder from 6B.1, no trailing backslash.
--- All-or-nothing: if any step fails, nothing is created.
--- Success: one grid, step_command, reading like
---   DECLARE @file nvarchar(400) = N'<folder>\ZEN_ZENITH_' + DATENAME(WEEKDAY, GETDATE()) + N'.bak'; BACKUP DATABASE ...
--- If "Msg 229 ... permission was denied on the object 'sp_add_job'": you can't create jobs here. Stop, tell me.
--- Send back: photo of the step_command grid.
-SET XACT_ABORT ON;
-GO
-USE msdb;
-GO
-DECLARE @job  sysname       = N'DBA - Nightly COPY_ONLY backup - ZEN_ZENITH';
-DECLARE @db   sysname       = N'ZEN_ZENITH';
-DECLARE @dir  nvarchar(260) = N'<BACKUP_FOLDER>';
-
-IF @dir = N'' OR @dir LIKE N'%<%'
-    THROW 50001, N'Replace <BACKUP_FOLDER> with the folder from 6B.1 first. Nothing was created.', 1;
-
-DECLARE @cmd nvarchar(max) =
-      N'DECLARE @file nvarchar(400) = N''' + @dir + N'\' + @db + N'_'' + DATENAME(WEEKDAY, GETDATE()) + N''.bak'';'
-    + CHAR(13) + CHAR(10)
-    + N'BACKUP DATABASE ' + QUOTENAME(@db)
-    + N' TO DISK = @file WITH COPY_ONLY, INIT, CHECKSUM, COMPRESSION, STATS = 10;';
-
-DECLARE @rc int;
-
-BEGIN TRANSACTION;
-
-EXEC @rc = dbo.sp_add_job
-     @job_name    = @job,
-     @enabled     = 1,
-     @description = N'Dev/Test DBA. Nightly COPY_ONLY full backup, 7 rolling files named by weekday.';
-IF @rc <> 0 THROW 50002, N'sp_add_job failed (see the message above). Nothing was created.', 1;
-
-EXEC @rc = dbo.sp_add_jobstep
-     @job_name          = @job,
-     @step_name         = N'Backup',
-     @subsystem         = N'TSQL',
-     @database_name     = N'master',
-     @command           = @cmd,
-     @on_success_action = 1,   -- quit with success
-     @on_fail_action    = 2;   -- quit with failure
-IF @rc <> 0 THROW 50003, N'sp_add_jobstep failed (see the message above). Nothing was created.', 1;
-
-EXEC @rc = dbo.sp_add_jobschedule
-     @job_name          = @job,
-     @name              = N'Nightly 10 PM',
-     @freq_type         = 4,       -- daily
-     @freq_interval     = 1,
-     @active_start_time = 220000;  -- 10:00 PM
-IF @rc <> 0 THROW 50004, N'sp_add_jobschedule failed (see the message above). Nothing was created.', 1;
-
-EXEC @rc = dbo.sp_add_jobserver @job_name = @job, @server_name = N'(local)';
-IF @rc <> 0 THROW 50005, N'sp_add_jobserver failed (see the message above). Nothing was created.', 1;
-
-COMMIT TRANSACTION;
-
-SELECT @cmd AS step_command;
-GO
--- end 6B.2
-
--- [RUN 6B.2-ROLLBACK] CHANGES (deletes the job and its schedule) | Server: PZ DEV | DB: msdb
-SET XACT_ABORT ON;
-GO
-USE msdb;
-GO
-EXEC dbo.sp_delete_job
-     @job_name = N'DBA - Nightly COPY_ONLY backup - ZEN_ZENITH',
-     @delete_unused_schedule = 1;
-GO
--- end 6B.2-ROLLBACK
-
--- [RUN 6B.3a] CHANGES (starts the job: writes one backup file) | Server: PZ DEV | DB: msdb
--- Success: "Job ... started successfully." Wait 2 minutes, then run 6B.3b.
-USE msdb;
-GO
-EXEC dbo.sp_start_job @job_name = N'DBA - Nightly COPY_ONLY backup - ZEN_ZENITH';
-GO
--- end 6B.3a
-
--- [RUN 6B.3b] READ-ONLY | Server: PZ DEV | DB: msdb
--- Success: job history run_status = 1; top backup row is_copy_only = 1, has_backup_checksums = 1,
---   file name ends in today's weekday.
--- If run_status = 0: read the message column. "Operating system error 5 (Access is denied)" =
---   the service account can't write there; use the default backup folder from 6B.1.
--- Send back: photo of both grids.
-USE msdb;
-GO
-EXEC dbo.sp_help_jobhistory @job_name = N'DBA - Nightly COPY_ONLY backup - ZEN_ZENITH', @mode = N'FULL';
-
-SELECT TOP (3) b.database_name, b.is_copy_only, b.has_backup_checksums,
-       b.backup_finish_date, mf.physical_device_name
-FROM dbo.backupset AS b
-JOIN dbo.backupmediafamily AS mf ON mf.media_set_id = b.media_set_id
-WHERE b.database_name = N'ZEN_ZENITH'
-ORDER BY b.backup_finish_date DESC;
-GO
--- end 6B.3b
-
--- 6B.4 TST: repeat 6B.1 to 6B.3 on PZ TST (database is ZEN_ZENITH there too).
--- Once both run, send Odette this yourself:
-/* NOT SQL: message to Odette
-Hi Odette, heads-up: per Louis and Ian, I set up one nightly COPY_ONLY job each on DEV and TST for ZEN_ZENITH (10 PM, 7 rolling files, CHECKSUM and COMPRESSION). COPY_ONLY so it doesn't affect any backup chain. If it conflicts with anything on your side, let me know and I'll disable it.
-END NOT SQL */
-
-
-/* =====================================================================
-   7. FOREIGN KEYS: AFTER DEV REVIEW
-   Goal: add each dev-approved FK safely in DEV, then put it in the baseline project.
-   Done when: each approved FK exists in DEV, is trusted, and is in the baseline project.
-   Never add an FK the devs haven't approved. TST via schema compare; PRD via Chi.
-   Candidates (DEV, Dec 15):
-     Commitment.SourceofFundsID -> SourceOfFunds.ID        0 orphans   waiting on dev review
-     CommitmentHistory.CommitmentID -> Commitment.ID       25 orphans  devs decide
-     UserReportDefinition.UserId -> user table (devs name it)          proposal, low priority
-   Blocks below are filled in for SourceOfFunds. For another FK, Ctrl+H the table and column names.
-   ADO: one Task per approved FK under the FK PBI.
-   ===================================================================== */
-
--- [RUN 7.2a] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Go on to 7.2b only if: both data types match, orphan_rows = 0, and the third grid has a row.
--- Send back: photo of all three grids.
-USE ZEN_ZENITH;
-GO
-SELECT 'child'  AS side, TYPE_NAME(c.user_type_id) AS data_type, c.max_length, c.is_nullable
-FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'dbo.Commitment')    AND c.name = N'SourceofFundsID'
-UNION ALL
-SELECT 'parent' AS side, TYPE_NAME(c.user_type_id), c.max_length, c.is_nullable
-FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'dbo.SourceOfFunds') AND c.name = N'ID';
-
-SELECT COUNT(*) AS orphan_rows
-FROM dbo.Commitment AS ch
-WHERE ch.SourceofFundsID IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM dbo.SourceOfFunds AS p WHERE p.ID = ch.SourceofFundsID);
-
-SELECT i.name, i.is_primary_key, i.is_unique
-FROM sys.indexes AS i
-JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
-WHERE i.object_id = OBJECT_ID(N'dbo.SourceOfFunds')
-  AND COL_NAME(ic.object_id, ic.column_id) = N'ID'
-  AND (i.is_primary_key = 1 OR i.is_unique = 1);
-GO
--- end 7.2a
-
--- [RUN 7.2b] CHANGES (adds the FK) | Server: PZ DEV | DB: ZEN_ZENITH
--- Success: "Commands completed successfully."
--- If "Msg 547 ... conflicted with the FOREIGN KEY constraint": an orphan appeared. Nothing was added.
---   Rerun 7.2a and send me the count.
-SET XACT_ABORT ON;
-GO
-USE ZEN_ZENITH;
-GO
-ALTER TABLE dbo.Commitment WITH CHECK
-    ADD CONSTRAINT FK_Commitment_SourceOfFunds
-    FOREIGN KEY (SourceofFundsID) REFERENCES dbo.SourceOfFunds (ID);
-GO
--- end 7.2b
-
--- [RUN 7.2b-ROLLBACK] CHANGES (drops the FK) | Server: PZ DEV | DB: ZEN_ZENITH
-SET XACT_ABORT ON;
-GO
-USE ZEN_ZENITH;
-GO
-ALTER TABLE dbo.Commitment DROP CONSTRAINT FK_Commitment_SourceOfFunds;
-GO
--- end 7.2b-ROLLBACK
-
--- [RUN 7.2c] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Success: one row, is_disabled = 0, is_not_trusted = 0.
--- Send back: photo of the row.
-USE ZEN_ZENITH;
-GO
-SELECT name, is_disabled, is_not_trusted, delete_referential_action_desc
-FROM sys.foreign_keys
-WHERE name = N'FK_Commitment_SourceOfFunds';
-GO
--- end 7.2c
-
--- 7.3 PUT IT IN THE BASELINE PROJECT (so the next compare doesn't drop it)
---  1. VS Code > baseline project folder > dbo\Tables\Commitment.sql.
---  2. Under the CREATE TABLE's closing ); add a line with only the word GO, then under it paste:
-/* NOT SQL: project file text (VS Code, not SSMS)
-ALTER TABLE [dbo].[Commitment] WITH CHECK
-    ADD CONSTRAINT [FK_Commitment_SourceOfFunds]
-    FOREIGN KEY ([SourceofFundsID]) REFERENCES [dbo].[SourceOfFunds] ([ID]);
-END NOT SQL */
---  3. Save. Commit on your baseline branch (section 8): Add FK_Commitment_SourceOfFunds (#<ADO_ID>)
-
-
-/* =====================================================================
-   8. COMMIT THE BASELINE PROJECT TO THE APP REPO
-   Goal: project lives in ProjectZenith.Database at the repo root (Louis OK'd), on a branch
-   named after its work item, merged by PR.
-   Team git rules (Riggs, Dec 16): branch named after the work item, never reuse a branch name,
-   finish and merge your PR.
-   Done when: PR merged into Development and the branch deleted.
-   All code here is PowerShell: Start > type PowerShell > Enter. Paste one block at a time.
-   ===================================================================== */
--- 8.1 ADO > Boards > Backlogs > SSDT Baseline (under PZ Database) > + > Task.
---     Title: Commit PZ baseline SQL project to repo (ProjectZenith.Database). Save, note the ID.
--- 8.2 Fresh branch.
-/* NOT SQL: PowerShell 8.2a
-cd "$env:USERPROFILE\Documents\Repos\Project Zenith Official"
-git status
-END NOT SQL */
--- Success: "nothing to commit, working tree clean". If it lists files, stop and send me the list.
-/* NOT SQL: PowerShell 8.2b
-git checkout Development
-git pull
-git branch -a --list "*baseline*"
-git branch -r | Select-Object -First 15
-END NOT SQL */
--- The list shows used "baseline" names and how branches are named. Pick an unused name that
--- matches the pattern. If pull fails with SSL/proxy: send me the red text. Password prompt: use your ADO PAT.
--- If feature/pz-baseline-reset exists locally with nothing on it: leave it, tell me.
-/* NOT SQL: PowerShell 8.2c (Ctrl+H <ADO_ID> first, or change the name to the team pattern)
-git checkout -b feature/<ADO_ID>-pz-database-baseline
-END NOT SQL */
--- 8.3 Copy the project in.
-/* NOT SQL: PowerShell 8.3
-robocopy "G:\Zubairu\PZ\PZ_Baseline\PZ_Baseline" ".\ProjectZenith.Database" /E /XD bin obj .vscode /XF *.user *.dacpac
-(Get-ChildItem .\ProjectZenith.Database -Recurse -Filter *.sql).Count
-Get-ChildItem .\ProjectZenith.Database -Directory
-END NOT SQL */
--- Success: robocopy summary Failed 0 (exit codes 0 to 7 are fine); about 93 .sql files
--- (52 tables + 40 procedures + 1 function); folders like dbo, no bin or obj.
--- 8.4 .gitignore and .sln.
-/* NOT SQL: PowerShell 8.4
-Select-String -Path .\.gitignore -Pattern '(?i)^\[?b\]?in|^\[Bb\]in|^\[Oo\]bj|^obj'
-Select-String -Path .\*.sln -Pattern 'Database'
-END NOT SQL */
--- First line should print [Bb]in/ and [Oo]bj/ lines. If it prints nothing, run 8.4-fix.
--- Second line must print NOTHING (project stays out of the .sln). If it prints a line, stop, tell me.
-/* NOT SQL: PowerShell 8.4-fix (only if the first line printed nothing)
-Add-Content .\.gitignore "`nProjectZenith.Database/bin/`nProjectZenith.Database/obj/"
-END NOT SQL */
--- 8.5 Commit, push, PR.
-/* NOT SQL: PowerShell 8.5a
-git add ProjectZenith.Database .gitignore
-git status
-END NOT SQL */
--- Check: only files under ProjectZenith.Database/ (and .gitignore if changed). No bin/ or obj/.
-/* NOT SQL: PowerShell 8.5b (same branch name as 8.2c)
-git commit -m "Add ProjectZenith.Database SQL project baseline extracted from PRD #<ADO_ID>"
-git push -u origin feature/<ADO_ID>-pz-database-baseline
-END NOT SQL */
--- PR: ADO > Repos > Pull requests > New pull request (or the banner after the push).
---   Source: your branch. Target: Development.
---   Title: PZ database baseline SQL project (ProjectZenith.Database)
---   Description: paste below. Reviewers: Louis, Ian. Work items: the task ID. Create.
---   After approval: Complete > tick "Delete <branch> after merging" > Complete merge.
-/* NOT SQL: PR description
-Before: the schema's only scripts were the DbMigration reference scripts in the WPF project, and there was no buildable database project in the repo.
-
-After: ProjectZenith.Database at the repo root holds an SDK-style SQL project extracted from ZEN_ZENITH_PRD (52 tables, 40 procedures, 1 function, triggers inside their tables). It becomes the source of truth for the schema; changes are promoted by schema compare.
-
-How: extracted from PRD, users/roles/permissions removed so security stays per environment, target platform SQL Server 2022 (Sql160). Not added to ProjectZenith.sln, so the app pipeline doesn't build it. bin/ and obj/ are ignored. Building the dacpac needs the .NET 8 SDK (request pending), so this PR adds source files only; the project hasn't been built yet.
-END NOT SQL */
-
-
-/* =====================================================================
-   9. SCHEMA DRIFT: DB-TO-DB COMPARES NOW, BASELINE BUILD AFTER .NET 8
-   Goal: every schema difference between DEV, TST and PRD, without a build.
-   .NET 8 SMAX request NOT cleared: 9.3 and 9.4 are BLOCKED. Do 9.1 now.
-   Done when: both .scmp files saved and I've sorted every row.
-   ADO: Task under SSDT Baseline "Weekly DEV/TST/PRD drift compare" (until .NET 8: weekly = 9.1).
-   ===================================================================== */
--- 9.1 VS CODE SCHEMA COMPARE. LOOK ONLY. NEVER APPLY.
---  Run 1: Source TST (rsnv43-twnsqdb5, ZEN_ZENITH) -> Target PRD (rsnv43-pwnsqdb5, ZEN_ZENITH_PRD)
---  Run 2: Source DEV (rsnv43-dwnsqdb5, ZEN_ZENITH) -> Target TST (rsnv43-twnsqdb5, ZEN_ZENITH)
---  1. Schema Compare tab (or Ctrl+Shift+P > MS SQL: Schema Compare).
---  2. Source ... button > Database > server, database > OK.  Target ... button > same.
---  3. Read both boxes. Backwards? Switch Direction.
---  4. Options (gear) > General: tick Ignore permissions, role membership, users, logins
---     (may read "Exclude"). Leave "Ignore WITH NOCHECK" unticked.
---     Include Object Types: untick Users, Database Roles, Application Roles > OK.
---  5. Compare. Then Group by > Action.
---  6. Save .scmp file: G:\Zubairu\PZ\Compare_TST_vs_PRD_<date>.scmp (run 2: Compare_DEV_vs_TST_<date>.scmp).
---  7. Optional: Generate Script to see the SQL. Don't run it; close without saving after the photo.
---  8. NEVER Apply.
---  Expect: run 1 shows ARC_ tables (Add) and ApplicationUser.IsProxy (Change) already in TST.
---          run 2 shows known DEV-only items (GetUserReportDefinition, sp_whoisactive, DEV-only tables) plus anything new.
---  Login or "target unavailable" error: photograph it (you have VIEW DEFINITION on PRD).
---  Send back, per compare: photos of the full list (Type, Source Name, Action, Target Name in frame).
--- 9.2 FOLLOW THE .NET 8 REQUEST: SMAX > My requests > .NET 8 SDK request, weekly. Stuck over a week? Comment:
-/* NOT SQL: SMAX comment
-Following up: this is the .NET 8 SDK (x64) for building SQL database projects (Microsoft.Build.Sql) in VS Code. Developer tool only, no change to the application or servers. The current machine has only .NET SDK 6.0.202, which can't build these projects (error MSB4062). Is anything needed from me?
-END NOT SQL */
---  When installed, VS Code terminal:
-/* NOT SQL: PowerShell 9.2
-dotnet --list-sdks
-END NOT SQL */
---  Success: a line starting 8.0. That unblocks 9.3.
--- 9.3 BLOCKED (until 8.0 shows): build. VS Code terminal in the project folder
---     (after section 8, the repo's ProjectZenith.Database folder):
-/* NOT SQL: PowerShell 9.3
-dotnet build
-END NOT SQL */
---  Success: "Build succeeded. 0 Error(s)"; dacpac in bin\Debug\.
---  MSB4062: still .NET 6. Trash-can the terminal, new one (Ctrl+Shift+`), dotnet --list-sdks again.
---  NU1301 / service index: proxy blocks packages. Ask Louis about an internal feed; tell me.
---  SQL71501: photo of the first 10 error lines.
--- 9.4 BLOCKED (until 9.3 builds): compare like 9.1, Source type Database Project = baseline folder,
---     Target DEV (rsnv43-dwnsqdb5, ZEN_ZENITH). Save Compare_DEV_vs_Baseline_<date>.scmp. No Apply.
---  Expected DEV-only: ARC_ tables, UserManagedProxies, Riggs's 3 ManagerProxy procs,
---  GetUserReportDefinition, sp_whoisactive, the 7 sp_*diagram procs. Anything else is new drift.
-
-
-/* =====================================================================
-   10. PAGINATION RELEASE DAY + ONE-WEEK DPA CHECK
-   Release date not set ("before Christmas"). Do 10.1 when you hear the date.
-   Done when: the after table is on the Confluence page.
-   ADO: Task under the pagination PBI "Post-release DPA comparison (1 week)".
-   ===================================================================== */
--- 10.1 Send Ian this yourself:
-/* NOT SQL: message to Ian
-Hi Ian, for the pagination release on <date>: am I right that PR 12965 has no database changes to deploy (the paging is in CommitmentOleDbRepository.cs and InitialPZTableDefinitions.sql is reference only)? I'll stay on as tester and capture before/after numbers in DPA.
-END NOT SQL */
---  If Ian says there ARE DB changes: tell me right away (package, TST test, SMAX change to Chi).
--- 10.2 Day of: write down deploy start and end times. After it's done, run 10.2:
-
--- [RUN 10.2] READ-ONLY | Server: PZ PRD | DB: ZEN_ZENITH_PRD
--- Success with no DB changes: first grid empty; counts USER_TABLE 52, SQL_STORED_PROCEDURE 47,
---   SQL_TRIGGER 4, SQL_SCALAR_FUNCTION 1. Anything else: send it to me.
--- Send back: photo of both grids.
-USE ZEN_ZENITH_PRD;
-GO
-SELECT s.name AS schema_name, o.name, o.type_desc, o.create_date, o.modify_date
-FROM sys.objects AS o
-JOIN sys.schemas AS s ON s.schema_id = o.schema_id
-WHERE o.is_ms_shipped = 0
-  AND (o.modify_date >= DATEADD(DAY, -1, GETDATE()) OR o.create_date >= DATEADD(DAY, -1, GETDATE()))
-ORDER BY o.modify_date DESC;
-
-SELECT type_desc, COUNT(*) AS object_count
-FROM sys.objects
-WHERE is_ms_shipped = 0 AND type IN ('U', 'P', 'TR', 'FN', 'V')
-GROUP BY type_desc
-ORDER BY type_desc;
-GO
--- end 10.2
-
--- 10.3 Same day, DPA > rsnv43-pwnsqdb5 > Trends > custom range deploy time to now.
---      Databases > ZEN_ZENITH_PRD; Programs > ProjectZenith; SQL tab: new hash with OFFSET / FETCH NEXT
---      (click it > SQL TEXT tab). Write the hash down.
---      Send back: the new hash + photo of its SQL TEXT tab.
--- 10.4 One week after: first 5 full weekdays, new hash > Query Detail > Intelligent Analysis > Executions.
---      Per day: Loads | Total wait | Avg per load | Worst hour. Old hash 5876175176 should drop to zero.
---      I then write the "After the release" section and a before/after note for Ian and Louis.
-
-
-/* =====================================================================
-   11. STRAY SCHEMAS AND DEFAULT SCHEMAS: FINISH DEV, CHECK TST
-   Goal: no personal schemas in DEV/TST; every AD group user defaults to dbo.
-   Done when: 11.1A and 11.1B are empty on DEV and TST, and Chi has the heads-up.
-   ADO: Task under DBA Ops Backlog "Weekly stray-schema check (DEV/TST)".
-   ===================================================================== */
-
--- [RUN 11.1A] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- User-made schemas other than dbo. Expected on DEV: empty (fixed Dec 10).
--- A TST schema with object_count > 0: don't drop it; send me the grid.
--- Send back: photo of the grid (or "empty").
-SELECT s.name AS schema_name,
-       p.name AS owner_name,
-       (SELECT COUNT(*) FROM sys.objects AS o WHERE o.schema_id = s.schema_id) AS object_count
-FROM sys.schemas AS s
-JOIN sys.database_principals AS p ON p.principal_id = s.principal_id
-WHERE s.schema_id BETWEEN 5 AND 16383
-ORDER BY s.name;
-GO
--- end 11.1A
-
--- [RUN 11.1B] READ-ONLY | Server: PZ group | DB: registered default, no USE
--- Users or AD groups with no default schema, or not dbo. Expected on DEV: empty. TST rows: go to 11.2.
--- Send back: photo of the grid (or "empty").
-SELECT name, type_desc, default_schema_name, create_date
-FROM sys.database_principals
-WHERE type IN ('G', 'U', 'S', 'E', 'X')
-  AND principal_id > 4
-  AND (default_schema_name IS NULL OR default_schema_name <> N'dbo')
-ORDER BY type_desc, name;
-GO
--- end 11.1B
-
--- [RUN 11.2] CHANGES | Server: PZ TST | DB: ZEN_ZENITH
--- Fill-in: <NAME_FROM_11.1B> (keep the square brackets). One run per name from 11.1B.
--- Success: "Commands completed successfully." Then rerun 11.1B: that name is gone.
-SET XACT_ABORT ON;
-GO
-USE ZEN_ZENITH;
-GO
-ALTER USER [<NAME_FROM_11.1B>] WITH DEFAULT_SCHEMA = dbo;
-GO
--- end 11.2
-
--- [RUN 11.2-ROLLBACK] CHANGES | Server: PZ TST | DB: ZEN_ZENITH
--- Puts it back. Use NULL if 11.1B showed NULL, otherwise that schema name.
-SET XACT_ABORT ON;
-GO
-USE ZEN_ZENITH;
-GO
-ALTER USER [<NAME_FROM_11.1B>] WITH DEFAULT_SCHEMA = NULL;
-GO
--- end 11.2-ROLLBACK
-
--- 11.3 Send Chi this yourself:
-/* NOT SQL: message to Chi
-Hi Chi, FYI: in DEV and TST, some AD group users had no default schema, so objects created by group members landed in personal schemas instead of dbo. I set the default schema to dbo for those groups in DEV/TST. You may want to check the same thing in PRD.
-END NOT SQL */
-
-
-/* =====================================================================
-   12. JOB CATEGORY -> JOB PRIORITY: REFERENCE SEARCH (SMAX 51717340)
-   Goal: every "Job Category" reference in DEV, classified, so the devs decide the renames.
-   Rules: current names, code and labels -> Job Priority. Historical snapshot data
-   (CommitmentHistoryDetails.FieldValue) stays unless the business owner asks.
-   Renames go through the baseline project, never DEV only.
-   Done when: the devs confirm the rename list.
-   ADO: Task under PZ Database "Job Category to Job Priority reference search (SMAX 51717340)".
-   ===================================================================== */
-
--- [RUN 12.1] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH
--- Every place the term appears in names, code, constraints and extended properties.
--- Send back: photos of all rows (long grid: slow scroll video).
-USE ZEN_ZENITH;
-GO
-DECLARE @p1 nvarchar(100) = N'%JobCategor%';    -- JobCategory, JobCategoryID
-DECLARE @p2 nvarchar(100) = N'%Job_Categor%';   -- Job Category, Job_Category
-
-SELECT 'object name' AS hit_area, SCHEMA_NAME(o.schema_id) AS schema_name, o.name AS object_name,
-       o.type_desc AS detail
-FROM sys.objects AS o
-WHERE o.is_ms_shipped = 0 AND (o.name LIKE @p1 OR o.name LIKE @p2)
-
-UNION ALL
-SELECT 'column name', SCHEMA_NAME(o.schema_id), o.name, c.name
-FROM sys.columns AS c
-JOIN sys.objects AS o ON o.object_id = c.object_id
-WHERE o.is_ms_shipped = 0 AND (c.name LIKE @p1 OR c.name LIKE @p2)
-
-UNION ALL
-SELECT 'index name', SCHEMA_NAME(o.schema_id), o.name, i.name
-FROM sys.indexes AS i
-JOIN sys.objects AS o ON o.object_id = i.object_id
-WHERE o.is_ms_shipped = 0 AND (i.name LIKE @p1 OR i.name LIKE @p2)
-
-UNION ALL
-SELECT 'code definition', SCHEMA_NAME(o.schema_id), o.name, o.type_desc
-FROM sys.sql_modules AS m
-JOIN sys.objects AS o ON o.object_id = m.object_id
-WHERE m.definition LIKE @p1 OR m.definition LIKE @p2
-
-UNION ALL
-SELECT 'check constraint', SCHEMA_NAME(cc.schema_id), OBJECT_NAME(cc.parent_object_id), cc.name
-FROM sys.check_constraints AS cc
-WHERE cc.definition LIKE @p1 OR cc.definition LIKE @p2
-
-UNION ALL
-SELECT 'default constraint', SCHEMA_NAME(dc.schema_id), OBJECT_NAME(dc.parent_object_id), dc.name
-FROM sys.default_constraints AS dc
-WHERE dc.definition LIKE @p1 OR dc.definition LIKE @p2
-
-UNION ALL
-SELECT 'extended property', OBJECT_SCHEMA_NAME(ep.major_id), OBJECT_NAME(ep.major_id), ep.name
-FROM sys.extended_properties AS ep
-WHERE CAST(ep.value AS nvarchar(4000)) LIKE @p1 OR CAST(ep.value AS nvarchar(4000)) LIKE @p2
-   OR ep.name LIKE @p1 OR ep.name LIKE @p2
-
-ORDER BY hit_area, schema_name, object_name;
-GO
--- end 12.1
-
--- [RUN 12.2] READ-ONLY | Server: PZ DEV | DB: ZEN_ZENITH | can take a minute or two
--- One COUNT per text column; returns only columns that contain the term.
--- Success: a short list. Expect CommitmentHistoryDetails.FieldValue (snapshot data, stays).
--- Empty is a valid answer.
--- Send back: photo of the grid (or "empty").
-USE ZEN_ZENITH;
-GO
-DECLARE @sql nvarchar(max) = N'';
-
-SELECT @sql = @sql
-    + N'UNION ALL SELECT N' + QUOTENAME(s.name + N'.' + t.name, '''') + N' AS table_name, N'
-    + QUOTENAME(c.name, '''') + N' AS column_name, COUNT(*) AS rows_with_term FROM '
-    + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name)
-    + N' WHERE ' + QUOTENAME(c.name) + N' LIKE N''%JobCategor%'' OR '
-    + QUOTENAME(c.name) + N' LIKE N''%Job_Categor%'' HAVING COUNT(*) > 0' + NCHAR(10)
-FROM sys.tables  AS t
-JOIN sys.schemas AS s  ON s.schema_id = t.schema_id
-JOIN sys.columns AS c  ON c.object_id = t.object_id
-JOIN sys.types   AS ty ON ty.user_type_id = c.user_type_id
-WHERE t.is_ms_shipped = 0
-  AND ty.name IN (N'char', N'nchar', N'varchar', N'nvarchar', N'text', N'ntext');
-
-IF @sql <> N''
-BEGIN
-    SET @sql = STUFF(@sql, 1, 10, N'') + N'ORDER BY rows_with_term DESC;';  -- drops the first 'UNION ALL '
-    EXEC sys.sp_executesql @sql;
-END;
-GO
--- end 12.2
-
--- 12.3 I classify every hit (schema rename, code wording, current data, snapshot = stays,
---      cosmetic constraint name). Then send the dev this yourself:
-/* NOT SQL: message to the dev
-Hi <dev>, for the Job Category to Job Priority change (SMAX 51717340), here's every reference I found in DEV, grouped by type. Could you confirm which ones you want renamed? Historical snapshot values in CommitmentHistoryDetails stay as they are unless the business owner wants history restated. Renames will go through the database baseline project so later compares don't bring the old names back.
-<paste the classified list>
-END NOT SQL */
-
-
-/* =====================================================================
-   13. CCB CLOSEOUT
-   Goal: CCBDB has documented standards and (after .NET 8) a baseline project.
-   Done when: every item is done, or its question is sent.
-   ===================================================================== */
--- 13.1 TRIGGER CHECK. GUI: Object Explorer > CCB DEV > Databases > CCBDB > Tables > dbo.finding_votes
---      > Triggers > right-click trg_votes_no_reason > Script Trigger as > CREATE To > New Query Editor Window.
---      Send back: photo of the body. (It should reject a "no" vote with an empty no_reason.)
-
--- [RUN 13.1] READ-ONLY | Server: CCB group | DB: registered default, no USE
--- Success: same definition_hash on DEV and TST = same trigger body.
--- Send back: photo of the hash grid.
-SELECT t.name, t.is_disabled, OBJECT_NAME(t.parent_id) AS table_name,
-       HASHBYTES('SHA2_256', OBJECT_DEFINITION(t.object_id)) AS definition_hash,
-       LEN(OBJECT_DEFINITION(t.object_id))                   AS definition_length
-FROM sys.triggers AS t
-WHERE t.name = N'trg_votes_no_reason';
-GO
--- end 13.1
-
--- 13.2 Send Jordan this yourself:
-/* NOT SQL: message to Jordan
-Hi Jordan, two quick CCB database questions so I can finish the documentation:
-1. lookup_values: which lists should admins be able to edit in the app, and which are fixed?
-2. ppmc_findings has no primary key. While PPMC isn't in use, should it stay that way, or should I propose a key?
-END NOT SQL */
--- 13.3 CCB DATABASE INFO PAGE (v3): Confluence > Architecture Docs > + > Blank page.
---      Title: CCB Database Info. Paste your v3 text (local file, Nov 30). Optional fresh row counts: 13.3.
---      Then Publish.
-
--- [RUN 13.3] READ-ONLY | Server: CCB DEV | DB: CCBDB
--- Row counts per table.
-USE CCBDB;
-GO
-SELECT t.name AS table_name, SUM(p.rows) AS row_count
-FROM sys.tables AS t
-JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
-GROUP BY t.name
-ORDER BY t.name;
-GO
--- end 13.3
-
--- [RUN 13.4] READ-ONLY | Server: CCB DEV | DB: CCBDB | ADO 599181
--- Waiting on the exact PPDEDT table name from the DBR. Fill-in: <PPDEDT_TABLE_NAME>.
--- Also search the app code: ADO top search box > table name > Code tab > CCB repo. Photo of the hits.
--- Send back: photo of this grid + the code hits.
-USE CCBDB;
-GO
-DECLARE @name sysname = N'<PPDEDT_TABLE_NAME>';
-
-SELECT 'expression dependency' AS found_by,
-       OBJECT_SCHEMA_NAME(d.referencing_id) + N'.' + OBJECT_NAME(d.referencing_id) AS referencing_object,
-       o.type_desc
-FROM sys.sql_expression_dependencies AS d
-JOIN sys.objects AS o ON o.object_id = d.referencing_id
-WHERE d.referenced_entity_name = @name
-UNION
-SELECT 'text search',
-       OBJECT_SCHEMA_NAME(m.object_id) + N'.' + OBJECT_NAME(m.object_id),
-       o.type_desc
-FROM sys.sql_modules AS m
-JOIN sys.objects AS o ON o.object_id = m.object_id
-WHERE m.definition LIKE N'%' + @name + N'%'
-UNION
-SELECT 'foreign key', fk.name, N'FOREIGN_KEY_CONSTRAINT'
-FROM sys.foreign_keys AS fk
-WHERE fk.referenced_object_id = OBJECT_ID(N'dbo.' + @name)
-   OR fk.parent_object_id     = OBJECT_ID(N'dbo.' + @name);
-GO
--- end 13.4
-
--- [RUN 13.5] READ-ONLY | Server: CCB group | DB: registered default, no USE
--- Custom roles and members. I tell you which of cmadmin, cmuser, developer, systemadmin, powadmin
--- are missing per server. Who goes in each role is Jordan's call.
--- Send back: photo of the grid.
-SELECT r.name AS role_name, m.name AS member_name, m.type_desc AS member_type
-FROM sys.database_principals AS r
-LEFT JOIN sys.database_role_members AS rm ON rm.role_principal_id = r.principal_id
-LEFT JOIN sys.database_principals   AS m  ON m.principal_id     = rm.member_principal_id
-WHERE r.type = 'R' AND r.is_fixed_role = 0 AND r.name <> N'public'
-ORDER BY r.name, m.name;
-GO
--- end 13.5
-
--- 13.6 BLOCKED (until .NET 8, see 9.2): CCBDB baseline project.
---  VS Code > Database Projects > Create Project from Database > CCB DEV, CCBDB > name CCBDB_Baseline,
---  folder G:\Zubairu\CCB\ > Schema/Object Type, SQL Server 2022, SDK-style Yes.
---  Delete the Security folder, sysdiagrams, sp_*diagram* procs, fn_diagramobjects. Then dotnet build (contingencies as 9.3).
---  Until then: DB-to-DB compare CCB DEV (source) -> CCB TST (target), steps as 9.1. No Apply.
-
-
-/* =====================================================================
-   14. TRAINING: SLIDES (ADO 600445), BACKUP TRAINING (602750), DPA SESSION
-   Done when: session has run; both ADO items closed with a comment linking the deck.
-   ===================================================================== */
--- Date: after the release and the one-week DPA check.
--- Deck (PowerPoint > Blank presentation, one slide each, a DPA or Confluence screenshot on each):
---  1 Who covers what (me, my backups, Chi, SQLDBA)   2 Environments: DEV/TST/PRD for PZ and CCB
---  3 Daily DBA checklist (Oct 20)                    4 How a change moves: DBR, baseline, compare, TST, SMAX to Chi
---  5 Script rules: SET XACT_ABORT ON; GO, no TRY/CATCH, rollback ready
---  6 Backups: PRD today, DEV/TST after section 6     7 DPA tour: Trends, Databases, Programs
---  8 Query Detail: SQL TEXT, Supporting Data, Intelligent Analysis
---  9 Case study: Commitment baseline (before)        10 Case study: after pagination (10.4)
---  11 Something looks slow: record it, don't tune it, tell SQLDBA   12 Where the docs live
--- Save DBA_Training_Backups.pptx in your PZ folder; attach to ADO 600445 (Attachments > Add attachment).
-
-
-/* #####################################################################
-   LATER
-   ##################################################################### */
-
-/* =====================================================================
-   15. BEN'S ACCESS DATABASES (January, prep only)
-   Goal: know how you'll document each Access database Ben hands you.
-   Record per database: file name and size, tables and row counts, linked tables and where they
-   point, queries, forms, reports, users, data source, refresh frequency.
-   Done when: one database done end to end with Ben in January; then we make a Confluence template.
-   ===================================================================== */
--- Work on a COPY, never the shared-drive file.
---  1. Copy the .accdb from G: to C:\Work\AccessReview\.
---  2. Hold Shift while double-clicking the copy (skips startup macros and forms).
---  3. Create > Query Design > close the table picker > SQL View > paste > Run:
-/* NOT SQL: Access query (paste in Access, not SSMS)
-SELECT Name, Type, Database, ForeignName
-FROM MSysObjects
-WHERE Left(Name, 4) <> "MSys" AND Left(Name, 1) <> "~"
-ORDER BY Type, Name;
-END NOT SQL */
---     Type: 1 local table, 4 ODBC linked, 6 linked Access, 5 query, -32768 form, -32764 report,
---     -32766 macro, -32761 module.
---  4. Ctrl+G (Immediate window), paste this one line, Enter:
-/* NOT SQL: Access VBA Immediate window
-For Each t In CurrentDb.TableDefs: Debug.Print t.Name, t.RecordCount, t.Connect: Next
-END NOT SQL */
---     Local tables show a row count; linked show -1 and the connection string. Skip MSys names.
---  5. Database Tools > Database Documenter > All Object Types > Select All > OK > Print >
---     Microsoft Print to PDF > <database>_documenter.pdf.
---  6. External Data > Linked Table Manager. Photograph the list.
---  7. Ask Ben per database: who uses it, how often, what feeds it, what breaks if it's down, migrate?
-
-
-/* =====================================================================
-   PARKED (no steps until something moves)
-   Glossary 4-table build and SSIS load ...... table/sheet names, column mapping, target DB, Excel file
-   Business Rules page ....................... Louis's input
-   Business Model page rename ................ your call
-   Reporting View Candidates ................. a real reporting need
-   OLE DB driver follow-up ................... Ariel: which system, which versions
-   CommitmentHistory FK and orphans .......... devs (section 7)
-   Access to SQL Server migration plan ....... Ben, January
-   PZ documentation PBI acceptance criteria .. confirm whether you entered them
-
-   ALREADY DONE: backup/restore policy page (Dec 10); PBI 595486 closeout (Dec 10); Riggs's schema
-   and user removed in DEV + AD group default schema dbo in DEV (Dec 10); UserReportDefinition
-   UserId repair in DEV (Dec 14); ADO structure (Dec 15); DPA baseline + Top SQL PDF (Dec 15);
-   work-from-home email to Ariel (sent).
-   ===================================================================== */
-
--- End of file: turns execution back on after an accidental whole-file F5. Leave it here.
-SET NOEXEC OFF;
-GO
+{info:title=About this page}
+Before-numbers for the Commitment screen, taken in DPA before the pagination release. After-numbers get added in section 6 once the release is in PRD.
+{info}
+
+{section}
+{column:width=50%}
+
+||Status|{status:colour=Yellow|title=Waiting on release}|
+||Release|Pagination (PR 12965), date to be added|
+||Environment|PRD only (ZEN_ZENITH_PRD on rsnv43-pwnsqdb5)|
+||Tool|SolarWinds DPA (SQLDBA's monitoring tool)|
+||Owner|Dev/Test DBA (Solomon)|
+||Last updated|Dec 17, 2026|
+
+{column}
+{column:width=50%}
+
+h3. Contents
+
+{toc:minLevel=2|maxLevel=3}
+
+{column}
+{section}
+
+----
+
+h2. 1. Purpose
+
+Record how the Project Zenith *Commitment screen* performs in PRD *before* the pagination release, so the same numbers can be measured after it.
+
+{note}Visibility only. Query tuning stays with SQLDBA.{note}
+
+h2. 2. Scope
+
+h3. 2.1 Coverage
+
+||Item||Detail||
+|Monitored|PRD only: ZEN_ZENITH_PRD and CCBDB|
+|Not monitored|DEV and TST|
+
+h3. 2.2 Data Limits
+
+||Item||Detail||
+|Data kept|About one month (from Nov 12, 2026)|
+|Gap|No data for Dec 4 to 7|
+|Time range|Custom range is capped at 24 hours, so numbers are pulled one day at a time|
+
+h2. 3. The Baseline Query
+
+h3. 3.1 Query Details
+
+||Item||Value||
+|DPA query hash|5876175176|
+|Plan|6155201187 (same plan on every day measured)|
+|Program|ProjectZenith (100%)|
+|Main wait|ASYNC_NETWORK_IO, about 90 to 94% of total wait|
+|DPA note|Plan does a full table/index scan|
+
+h3. 3.2 What the Query Does
+
+A SELECT of about 50 columns from *Commitment* with no WHERE, ORDER BY or OFFSET/FETCH. Every screen load returns every row and every column.
+
+{code:language=sql|title=Shape of the current query (simplified)}
+SELECT <about 50 columns>
+FROM dbo.Commitment;
+-- no WHERE, no ORDER BY, no OFFSET/FETCH
+{code}
+
+h3. 3.3 Why the Wait Is ASYNC_NETWORK_IO
+
+SQL Server has the rows ready and waits for the app to take them. This is typical of loading a large result set into a client, and it is what pagination targets.
+
+h2. 4. Baseline Numbers
+
+h3. 4.1 Headline
+
+{panel:title=On a normal weekday|borderStyle=solid}
+||Loads per day||Time per load||Total wait per day||
+|50 to 60|15 to 20 seconds|About 15 minutes|
+{panel}
+
+h3. 4.2 Per-Day Results
+
+||Day||Loads||Total wait||Avg per load||Worst hour (per load)||
+|Mon Dec 8|8|~2 min|~14s|~31s (3-4 PM)|
+|Tue Dec 9|~43|~15 min|~21s|~28s (1-2 PM)|
+|Wed Dec 10|~64|~15 min|~14s|~28s (12-1 PM)|
+|Thu Dec 11|~60|~15 min|~15s|~30s (10 PM)|
+|Mon Dec 14|~52|~17 min|~20s|*~75s (2-3 PM)* {status:colour=Red|title=Peak}|
+
+Dec 8 values are from DPA tooltips. Dec 9 to 14 are read from the charts, so treat them as approximate.
+
+h3. 4.3 Top SQL Report (Dec 14)
+
+{panel:title=ADD HERE|borderStyle=dashed}
+Attach DPA_Commitment_Baseline_2026-12-14.pdf
+{panel}
+
+h2. 5. How to Reproduce
+
+h3. 5.1 Steps
+
+# DPA home > *rsnv43-pwnsqdb5* > *Trends*. Set a custom range of one day (12:00 AM to 12:00 AM).
+# Under the chart: *Databases* tab > *ZEN_ZENITH_PRD*.
+# *Programs* tab > *ProjectZenith*. (Mashup Engine is Power BI, not the app.)
+# *SQL* tab > click hash *5876175176* > Query Detail.
+# *Intelligent Analysis* tab > Executions chart.
+# Use the > arrow next to the date to move day by day.
+
+h3. 5.2 Reading the Executions Chart
+
+||Color||Means||
+|Blue|Runs per hour|
+|Pink|Wait per run|
+
+{panel:title=ADD HERE (optional)|borderStyle=dashed}
+Screenshot of the Intelligent Analysis Executions chart for Dec 14
+{panel}
+
+h2. 6. After the Release
+
+h3. 6.1 Release Details
+
+||Item||Value||
+|Release date|_To be added_|
+|New query hash|_To be added_|
+
+h3. 6.2 Before vs After
+
+||Measure||Before (weekday)||After (weekday)||
+|Loads per day|50 to 60|_To be added_|
+|Time per load|15 to 20 s|_To be added_|
+|Total wait per day|~15 min|_To be added_|
