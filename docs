@@ -1,3 +1,7 @@
 Get-ChildItem .\ProjectZenith.Database -Recurse -Filter *.sql |
   Where-Object { $_.Name -match 'diagram' } |
-  Select-Object FullName
+  Remove-Item
+
+(Get-ChildItem .\ProjectZenith.Database -Recurse -Filter *.sql).Count
+Get-ChildItem .\ProjectZenith.Database\dbo -Directory |
+  ForEach-Object { "{0}: {1}" -f $_.Name, (Get-ChildItem $_.FullName -Filter *.sql).Count }
