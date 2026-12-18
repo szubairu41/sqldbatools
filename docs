@@ -1,2 +1,2 @@
-git add ProjectZenith.Database
-git status
+git commit -m "Add ProjectZenith.Database SQL project baseline extracted from PRD #<ADO_ID>"
+git push -u origin HEAD
