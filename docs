@@ -1,2 +1,2 @@
-git commit -m "Add ProjectZenith.Database SQL project baseline extracted from PRD #<ADO_ID>"
-git push -u origin HEAD
+git commit --amend -m "Add ProjectZenith.Database SQL project baseline extracted from PRD #603292"
+git push --force-with-lease
