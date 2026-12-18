@@ -1,3 +1,1 @@
-Found it. The script opens a transaction but never commits, so it's still holding locks on all five tables. That's why they won't load. In the same query window you ran it in, run SELECT @@TRANCOUNT; and if it says 1, the transaction is still open.
-
-Before you finish it: none of the updates or deletes has a WHERE clause, so every row in those three tables got the new value and every vote was deleted. If that wasn't intended, run ROLLBACK TRANSACTION; to undo all of it. If it was intended, run COMMIT TRANSACTION;. Either one releases the locks right away. Which server was this on, DEV, TST or PRD?
+(Solomon) The baseline project can't be built yet. Building turns the project into a dacpac, the file that schema compare and deployments use, and the SQL project tooling needs the .NET 8 SDK. The dev machine only has .NET 6 (request pending).
