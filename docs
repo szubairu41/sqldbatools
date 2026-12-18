@@ -1,3 +1,4 @@
-Get-ChildItem .\ProjectZenith.Database -Recurse -Filter *.sql |
-  Where-Object { $_.Directory.Name -notin 'Tables','StoredProcedures','Functions' } |
-  Select-Object FullName
+Rename-Item .\ProjectZenith.Database\PZ_Baseline.sqlproj ProjectZenith.Database.sqlproj
+
+Select-String -Path .\.gitignore -Pattern '(?i)^\[?b\]?in|^\[Bb\]in|^\[Oo\]bj|^obj'
+Select-String -Path .\*.sln -Pattern 'Database'
