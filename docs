@@ -1,4 +1,2 @@
-Rename-Item .\ProjectZenith.Database\PZ_Baseline.sqlproj ProjectZenith.Database.sqlproj
-
-Select-String -Path .\.gitignore -Pattern '(?i)^\[?b\]?in|^\[Bb\]in|^\[Oo\]bj|^obj'
-Select-String -Path .\*.sln -Pattern 'Database'
+git add ProjectZenith.Database
+git status
