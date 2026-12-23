@@ -1,0 +1,25 @@
+{
+  "name": "SmallHours",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Game": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "$properties": { "CameraMaxZoomDistance": 14, "CameraMinZoomDistance": 0.5 },
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    },
+    "Workspace": { "$properties": { "StreamingEnabled": false } },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 0,
+        "Brightness": 0.6,
+        "Ambient": [0.15, 0.15, 0.21],
+        "OutdoorAmbient": [0.1, 0.1, 0.16],
+        "FogColor": [0.02, 0.02, 0.05],
+        "FogStart": 60,
+        "FogEnd": 420,
+        "GlobalShadows": true
+      }
+    }
+  }
+}
